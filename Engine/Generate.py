@@ -3,14 +3,13 @@ import time
 import torch
 
 
-def generate(model, prompt, max_new_tokens=200, on_token=None):
-    messages = [{"role": "user", "content": prompt}]
+def generate(model, messages, max_new_tokens=200, on_token=None, max_tokens=2048):
     text = model.tokenizer.apply_chat_template(
         messages, tokenize=False, add_generation_prompt=True
     )
     ids = model.tokenizer(text, return_tensors="pt").input_ids.to(model.device)
 
-    cache = model.new_cache()
+    cache = model.new_cache(max_tokens)
     new_tokens = []
     start = time.time()
     prefill = None

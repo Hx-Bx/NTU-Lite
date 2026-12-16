@@ -16,7 +16,7 @@ print(f"device={device}  dtype={dtype}  threads={torch.get_num_threads()}\n")
 if device == "cuda":
     torch.cuda.reset_peak_memory_stats()
 
-text, stats = generate(model, prompt, on_token=lambda t: print(t, end="", flush=True))
+text, stats = generate(model, [{"role": "user", "content": prompt}], on_token=lambda t: print(t, end="", flush=True))
 
 
 
