@@ -68,6 +68,7 @@ class StreamedModel:
     def next_token(self, ids, cache):
         t0 = time.perf_counter()
         hidden = F.embedding(ids, self.embed_w)
+        cache.make_room(ids.shape[1], self.rotary.inv_freq)
         start = cache.length
         positions = torch.arange(start, start + ids.shape[1], device=self.device).unsqueeze(0)
         cos, sin = self.rotary(hidden, positions)
