@@ -7,11 +7,22 @@ def rms_norm(x, weight, eps):
     x32 = x32 * torch.rsqrt(x32.pow(2).mean(-1, keepdim=True) + eps)
     return weight * x32.to(x.dtype)
 
+def linear(x, w, name):
+    W = w[name + ".weight"]
+    if W.dtype != torch.int8:
+        y = F.linear(x, W)
+    elif x.is_cuda or x.shape[:-1].numel() > 1:      # GPU, or many tokens: rebuild the weights once
+        y = F.linear(x, W.to(x.dtype) * w[name + ".scale"].unsqueeze(1))
+    else:                                            # CPU, one token: multiply straight from int8
+        y = torch._weight_int8pack_mm(x.reshape(1, -1), W, w[name + ".scale"]).view(*x.shape[:-1], -1)
+    bias = w.get(name + ".bias")
+    return y if bias is None else y + bias
+
 
 def mlp(x, w):
-    gate = F.linear(x, w["mlp.gate_proj.weight"])
-    up = F.linear(x, w["mlp.up_proj.weight"])
-    return F.linear(F.silu(gate) * up, w["mlp.down_proj.weight"])
+    gate = linear(x, w, "mlp.gate_proj")
+    up = linear(x, w, "mlp.up_proj")
+    return linear(F.silu(gate) * up, w, "mlp.down_proj")
 
 def rope(x, cos, sin):
     half = x.shape[-1] // 2
@@ -23,9 +34,9 @@ def attention(x, w, cos, sin, n_heads, n_kv_heads, cache=None, i=0):
     batch, seq, hidden = x.shape
     head_dim = hidden // n_heads
 
-    q = F.linear(x, w["self_attn.q_proj.weight"], w["self_attn.q_proj.bias"])
-    k = F.linear(x, w["self_attn.k_proj.weight"], w["self_attn.k_proj.bias"])
-    v = F.linear(x, w["self_attn.v_proj.weight"], w["self_attn.v_proj.bias"])
+    q = linear(x, w, "self_attn.q_proj")
+    k = linear(x, w, "self_attn.k_proj")
+    v = linear(x, w, "self_attn.v_proj")
 
     q = q.view(batch, seq, n_heads, head_dim).transpose(1, 2)
     k = k.view(batch, seq, n_kv_heads, head_dim).transpose(1, 2)
@@ -40,8 +51,7 @@ def attention(x, w, cos, sin, n_heads, n_kv_heads, cache=None, i=0):
 
     out = F.scaled_dot_product_attention(q, k, v, is_causal=seq > 1, enable_gqa=True)
     out = out.transpose(1, 2).reshape(batch, seq, hidden)
-    return F.linear(out, w["self_attn.o_proj.weight"])
-
+    return linear(out, w, "self_attn.o_proj")
 
 def decoder_layer(x, w, cos, sin, config, cache=None, i=0):
     eps = config.rms_norm_eps

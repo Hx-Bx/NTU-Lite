@@ -9,6 +9,7 @@ from transformers import AutoConfig, AutoTokenizer
 from transformers.models.qwen2.modeling_qwen2 import Qwen2RotaryEmbedding
 from Engine.Layer import decoder_layer, rms_norm
 from Engine.KVCache import KVCache
+from Engine.Loader import LayerLoader
 
 
 class StreamedModel:
@@ -30,6 +31,7 @@ class StreamedModel:
         self.rotary = Qwen2RotaryEmbedding(config=self.config).to(device)
 
         self.num_layers = self.config.num_hidden_layers
+        self.loader = LayerLoader(self.dir, self.num_layers, device, dtype)
         self.stop_ids = {
             self.tokenizer.eos_token_id,
             self.tokenizer.convert_tokens_to_ids("<|im_end|>"),
@@ -45,12 +47,11 @@ class StreamedModel:
         return KVCache(self.config, max_tokens, self.device, self.dtype)
 
     def _run_layer(self, i, hidden, cos, sin, cache):
-        path = self.dir / f"layer_{i:02d}.safetensors"
 
         t0 = time.perf_counter()
-        weights = load_file(str(path))                                             # file -> RAM (mapped)
+        self.loader.read(i)                    
         t1 = time.perf_counter()
-        weights = {k: v.to(self.device, self.dtype) for k, v in weights.items()}  # to device / dtype
+        weights = self.loader.weights()       
         self._sync()
         t2 = time.perf_counter()
 

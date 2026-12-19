@@ -11,7 +11,8 @@ device = "cpu" if "--cpu" in args else "cuda"
 dtype = torch.float32 if "--fp32" in args else torch.float16
 words = [a for a in args if not a.startswith("--")]
 prompt = " ".join(words) or "Explain what a GPU is in one sentence."
-model = StreamedModel("models/qwen2.5-0.5b", device=device, dtype=dtype, profile=profile)
+model_dir = "models/qwen2.5-0.5b-q8" if "--q8" in args else "models/qwen2.5-0.5b"
+model = StreamedModel(model_dir, device=device, dtype=dtype, profile=profile)
 print(f"device={device}  dtype={dtype}  threads={torch.get_num_threads()}\n")
 if device == "cuda":
     torch.cuda.reset_peak_memory_stats()
